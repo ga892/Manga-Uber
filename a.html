@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- AJOUT : Manifest pour le Mode Application -->
+    <link rel="manifest" href="data:application/json,{'name':'Manga Uber','short_name':'MangaUber','start_url':'/','display':'standalone'}">
+    <title>Manga Uber | Premium</title>
+    <style>
+        :root { --bg: #0b0e14; --panel: #151921; --accent: #6366f1; --text: #e2e8f0; }
+        body { background: rgba(11, 14, 20, 0.85); color: var(--text); font-family: 'Segoe UI', sans-serif; margin: 0; width: 100vw; overflow-x: hidden; }
+        #fond-video { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: -1; object-fit: cover; }
+        .overlay { position: fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.7); z-index: -1; }
+        #modal { display: none; position: fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.95); z-index:1000; align-items:center; justify-content:center; opacity: 0; transition: 0.5s; }
+        .modal-content { width: 90%; height: 80%; position: relative; }
+        header { padding: 40px; }
+        .admin-box { background: var(--panel); padding: 20px; border-radius: 12px; margin: 0 40px 30px 40px; border: 1px solid #374151; }
+        #search-bar { width: 92%; margin: 0 40px 30px 40px; padding: 15px; background: rgba(0,0,0,0.5); border: 1px solid #374151; color: white; border-radius: 6px; box-sizing: border-box; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 30px; padding: 40px; }
+        .card { background: var(--panel); padding: 15px; border-radius: 12px; border: 1px solid #1f2937; position: relative; transition: 0.3s; cursor: pointer; }
+        .card:hover { transform: scale(1.05); border-color: var(--accent); }
+        .poster { width: 100%; height: 280px; object-fit: cover; border-radius: 8px; }
+        .badge { position: absolute; top: 25px; left: 25px; background: rgba(0,0,0,0.8); padding: 5px 10px; border-radius: 4px; font-size: 0.7rem; font-weight: bold; }
+        input, select, textarea { background: #0b0e14; border: 1px solid #374151; padding: 12px; width: 100%; margin-bottom: 10px; color: white; border-radius: 6px; }
+        button { background: var(--accent); color: white; border: none; padding: 12px 20px; border-radius: 6px; cursor: pointer; font-weight: bold; width: 100%; }
+        
+        .seen-badge { position: absolute; top: 10px; right: 10px; color: #10b981; font-size: 1.2rem; }
+        .popular-badge { position: absolute; top: 10px; left: 10px; color: #f59e0b; font-size: 0.8rem; background: rgba(0,0,0,0.7); padding: 2px 5px; }
+        #resume-banner { background: var(--accent); padding: 10px; text-align: center; cursor: pointer; display: none; }
+        
+        /* AJOUTS STYLE */
+        .fav-star { position: absolute; top: 10px; left: 10px; font-size: 1.5rem; cursor: pointer; z-index: 10; }
+        .new-badge { position: absolute; top: 10px; right: 40px; background: red; color: white; padding: 2px 5px; font-size: 0.7rem; border-radius: 4px; }
+    </style>
+</head>
+<body>
+
+<video id="fond-video" autoplay muted loop playsinline></video>
+<div class="overlay"></div>
+<div id="resume-banner" onclick="reprendreLecture()"></div>
+
+<header>
+    <h1 style="color: var(--accent);">Manga Uber | Premium</h1>
+    <div id="nav-path" style="margin-bottom: 10px;"></div>
+    <!-- AJOUT : Bouton Micro -->
+    <button onclick="startVoice()" style="width: auto; background: #374151; margin-bottom: 10px;">🎙️ Recherche Vocale</button>
+    <button onclick="toggleFiltreFav()" style="width: auto; margin-bottom: 10px;">Afficher Favoris 🤍</button>
+    <br>
+    <button id="admin-btn" onclick="verifierAcces()" style="width: auto; background: #374151;">🔒 Accéder à l'Admin</button>
+</header>
+
+<div id="admin-form" class="admin-box" style="display: none;">
+    <h3>Ajouter un contenu</h3>
+    <input type="text" id="titre" placeholder="Titre">
+    <input type="text" id="poster" placeholder="Lien image">
+    <input type="text" id="url" placeholder="Lien Embed">
+    <input type="text" id="dlLink" placeholder="Lien téléchargement">
+    <select id="type"><option value="dossier">Dossier</option><option value="video">Vidéo</option></select>
+    <select id="statut"><option value="En cours">En cours</option><option value="Terminé">Terminé</option></select>
+    <button onclick="ajouter()">Ajouter à la bibliothèque</button>
+    <hr style="margin: 20px 0; border: 0; border-top: 1px solid #374151;">
+    <h3>⚙️ Fonds animés</h3>
+    <textarea id="liste-videos" style="height: 60px;"></textarea>
+    <button onclick="sauvegarderVideos()" style="background: #059669;">💾 Sauvegarder les fonds</button>
+</div>
+
+<input type="text" id="search-bar" placeholder="🔍 Rechercher..." onkeyup="charger()">
+<div class="grid" id="catalogue"></div>
+
+<div id="modal" onclick="fermerModal()">
+    <div class="modal-content" onclick="event.stopPropagation()">
+        <iframe id="frame-modal" width="100%" height="100%"></iframe>
+        <button onclick="fermerModal()">Fermer</button>
+    </div>
+</div>
+
+<script>
+    let isAdmin = false;
+    let showFavOnly = false;
+    let currentPath = [];
+    let items = JSON.parse(localStorage.getItem('videos') || "[]");
+    
+    // AJOUTS : Fonctions de base conservées, nouvelles fonctions ajoutées en dessous
+    function charger() {
+        let val = document.getElementById('search-bar').value.toLowerCase();
+        let pathStr = currentPath.join('|');
+        let display = items.filter(i => i.parent === pathStr && i.titre.toLowerCase().includes(val));
+        if(showFavOnly) display = display.filter(i => i.fav);
+
+        document.getElementById('nav-path').innerHTML = `<span onclick="currentPath=[]; charger()" style="cursor:pointer; color:var(--accent);">🏠 Accueil</span>` + 
+            currentPath.map((p, i) => ` > <span onclick="currentPath=currentPath.slice(0, ${i+1}); charger()" style="cursor:pointer;">${p}</span>`).join('');
+
+        document.getElementById('catalogue').innerHTML = display.map((item) => `
+            <div class="card" onclick="ouvrir('${item.titre}')" title="Total: ${item.type === 'dossier' ? 'Dossier' : 'Vidéo'}">
+                <div class="fav-star" onclick="event.stopPropagation(); toggleFav('${item.titre}')">${item.fav ? '❤️' : '🤍'}</div>
+                ${(Date.now() - item.date < 86400000) ? '<div class="new-badge">Nouveau</div>' : ''}
+                ${item.seen ? '<div class="seen-badge">✅</div>' : ''}
+                ${(item.views > 3) ? '<div class="popular-badge">🔥 Populaire</div>' : ''}
+                <div class="badge">${item.statut}</div>
+                <img src="${item.poster}" class="poster">
+                <h3>${item.titre}</h3>
+                <button style="background:transparent; border:1px solid white;">${item.type === 'video' ? 'Voir' : 'Ouvrir Dossier'}</button>
+            </div>
+        `).join('');
+
+        let last = JSON.parse(localStorage.getItem('lastViewed'));
+        if(last) { document.getElementById('resume-banner').style.display = 'block'; document.getElementById('resume-banner').innerText = "▶ Reprendre : " + last.titre; }
+    }
+
+    // AJOUT : Fonctions nouvelles (recherche vocale, favoris)
+    function toggleFav(titre) {
+        let item = items.find(i => i.titre === titre);
+        item.fav = !item.fav;
+        localStorage.setItem('videos', JSON.stringify(items));
+        charger();
+    }
+
+    function startVoice() {
+        const rec = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
+        rec.lang = 'fr-FR';
+        rec.start();
+        rec.onresult = (e) => { document.getElementById('search-bar').value = e.results[0][0].transcript; charger(); };
+    }
+
+    function ajouter() {
+        items.push({
+            titre: document.getElementById('titre').value, 
+            poster: document.getElementById('poster').value, 
+            url: document.getElementById('url').value, 
+            type: document.getElementById('type').value,
+            parent: currentPath.join('|'),
+            statut: document.getElementById('statut').value, 
+            fav: false, views: 0, seen: false, date: Date.now()
+        });
+        localStorage.setItem('videos', JSON.stringify(items));
+        charger();
+    }
+
+    // Fonctions originales maintenues
+    function ouvrir(titre) {
+        let item = items.find(i => i.titre === titre);
+        if(item.type === 'video') {
+            item.views = (item.views || 0) + 1; item.seen = true;
+            localStorage.setItem('videos', JSON.stringify(items));
+            localStorage.setItem('lastViewed', JSON.stringify(item));
+            document.getElementById('frame-modal').src = item.url;
+            document.getElementById('modal').style.display = 'flex';
+            setTimeout(() => document.getElementById('modal').style.opacity = '1', 10);
+        } else {
+            currentPath.push(titre); charger();
+        }
+    }
+
+    function verifierAcces() { if(prompt("Mot de passe :") === "ben18") { isAdmin = true; document.getElementById('admin-form').style.display = 'block'; } }
+    function fermerModal() { document.getElementById('modal').style.opacity = '0'; setTimeout(() => document.getElementById('modal').style.display = 'none', 500); }
+    function toggleFiltreFav() { showFavOnly = !showFavOnly; charger(); }
+    function reprendreLecture() { let last = JSON.parse(localStorage.getItem('lastViewed')); if(last) ouvrir(last.titre); }
+
+    charger();
+</script>
+</body>
+</html>
