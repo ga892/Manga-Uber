@@ -3,6 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Chargement de ton catalogue externe -->
+    <script src="mangas.js"></script>
+    
     <!-- AJOUT : Manifest pour le Mode Application -->
     <link rel="manifest" href="data:application/json,{'name':'Manga Uber','short_name':'MangaUber','start_url':'/','display':'standalone'}">
     <title>Manga Uber | Premium</title>
@@ -23,12 +26,9 @@
         .badge { position: absolute; top: 25px; left: 25px; background: rgba(0,0,0,0.8); padding: 5px 10px; border-radius: 4px; font-size: 0.7rem; font-weight: bold; }
         input, select, textarea { background: #0b0e14; border: 1px solid #374151; padding: 12px; width: 100%; margin-bottom: 10px; color: white; border-radius: 6px; }
         button { background: var(--accent); color: white; border: none; padding: 12px 20px; border-radius: 6px; cursor: pointer; font-weight: bold; width: 100%; }
-        
         .seen-badge { position: absolute; top: 10px; right: 10px; color: #10b981; font-size: 1.2rem; }
         .popular-badge { position: absolute; top: 10px; left: 10px; color: #f59e0b; font-size: 0.8rem; background: rgba(0,0,0,0.7); padding: 2px 5px; }
         #resume-banner { background: var(--accent); padding: 10px; text-align: center; cursor: pointer; display: none; }
-        
-        /* AJOUTS STYLE */
         .fav-star { position: absolute; top: 10px; left: 10px; font-size: 1.5rem; cursor: pointer; z-index: 10; }
         .new-badge { position: absolute; top: 10px; right: 40px; background: red; color: white; padding: 2px 5px; font-size: 0.7rem; border-radius: 4px; }
     </style>
@@ -42,7 +42,6 @@
 <header>
     <h1 style="color: var(--accent);">Manga Uber | Premium</h1>
     <div id="nav-path" style="margin-bottom: 10px;"></div>
-    <!-- AJOUT : Bouton Micro -->
     <button onclick="startVoice()" style="width: auto; background: #374151; margin-bottom: 10px;">🎙️ Recherche Vocale</button>
     <button onclick="toggleFiltreFav()" style="width: auto; margin-bottom: 10px;">Afficher Favoris 🤍</button>
     <br>
@@ -58,10 +57,6 @@
     <select id="type"><option value="dossier">Dossier</option><option value="video">Vidéo</option></select>
     <select id="statut"><option value="En cours">En cours</option><option value="Terminé">Terminé</option></select>
     <button onclick="ajouter()">Ajouter à la bibliothèque</button>
-    <hr style="margin: 20px 0; border: 0; border-top: 1px solid #374151;">
-    <h3>⚙️ Fonds animés</h3>
-    <textarea id="liste-videos" style="height: 60px;"></textarea>
-    <button onclick="sauvegarderVideos()" style="background: #059669;">💾 Sauvegarder les fonds</button>
 </div>
 
 <input type="text" id="search-bar" placeholder="🔍 Rechercher..." onkeyup="charger()">
@@ -78,9 +73,10 @@
     let isAdmin = false;
     let showFavOnly = false;
     let currentPath = [];
-    let items = JSON.parse(localStorage.getItem('videos') || "[]");
     
-    // AJOUTS : Fonctions de base conservées, nouvelles fonctions ajoutées en dessous
+    // CONNEXION : On utilise les données de mangas.js au lieu de localStorage
+    let items = typeof mesMangas !== 'undefined' ? mesMangas : [];
+
     function charger() {
         let val = document.getElementById('search-bar').value.toLowerCase();
         let pathStr = currentPath.join('|');
@@ -91,27 +87,19 @@
             currentPath.map((p, i) => ` > <span onclick="currentPath=currentPath.slice(0, ${i+1}); charger()" style="cursor:pointer;">${p}</span>`).join('');
 
         document.getElementById('catalogue').innerHTML = display.map((item) => `
-            <div class="card" onclick="ouvrir('${item.titre}')" title="Total: ${item.type === 'dossier' ? 'Dossier' : 'Vidéo'}">
+            <div class="card" onclick="ouvrir('${item.titre}')">
                 <div class="fav-star" onclick="event.stopPropagation(); toggleFav('${item.titre}')">${item.fav ? '❤️' : '🤍'}</div>
-                ${(Date.now() - item.date < 86400000) ? '<div class="new-badge">Nouveau</div>' : ''}
-                ${item.seen ? '<div class="seen-badge">✅</div>' : ''}
-                ${(item.views > 3) ? '<div class="popular-badge">🔥 Populaire</div>' : ''}
                 <div class="badge">${item.statut}</div>
                 <img src="${item.poster}" class="poster">
                 <h3>${item.titre}</h3>
-                <button style="background:transparent; border:1px solid white;">${item.type === 'video' ? 'Voir' : 'Ouvrir Dossier'}</button>
+                <button style="background:transparent; border:1px solid white;">${item.type === 'video' ? 'Voir' : 'Ouvrir'}</button>
             </div>
         `).join('');
-
-        let last = JSON.parse(localStorage.getItem('lastViewed'));
-        if(last) { document.getElementById('resume-banner').style.display = 'block'; document.getElementById('resume-banner').innerText = "▶ Reprendre : " + last.titre; }
     }
 
-    // AJOUT : Fonctions nouvelles (recherche vocale, favoris)
     function toggleFav(titre) {
         let item = items.find(i => i.titre === titre);
         item.fav = !item.fav;
-        localStorage.setItem('videos', JSON.stringify(items));
         charger();
     }
 
@@ -122,27 +110,9 @@
         rec.onresult = (e) => { document.getElementById('search-bar').value = e.results[0][0].transcript; charger(); };
     }
 
-    function ajouter() {
-        items.push({
-            titre: document.getElementById('titre').value, 
-            poster: document.getElementById('poster').value, 
-            url: document.getElementById('url').value, 
-            type: document.getElementById('type').value,
-            parent: currentPath.join('|'),
-            statut: document.getElementById('statut').value, 
-            fav: false, views: 0, seen: false, date: Date.now()
-        });
-        localStorage.setItem('videos', JSON.stringify(items));
-        charger();
-    }
-
-    // Fonctions originales maintenues
     function ouvrir(titre) {
         let item = items.find(i => i.titre === titre);
         if(item.type === 'video') {
-            item.views = (item.views || 0) + 1; item.seen = true;
-            localStorage.setItem('videos', JSON.stringify(items));
-            localStorage.setItem('lastViewed', JSON.stringify(item));
             document.getElementById('frame-modal').src = item.url;
             document.getElementById('modal').style.display = 'flex';
             setTimeout(() => document.getElementById('modal').style.opacity = '1', 10);
@@ -154,7 +124,6 @@
     function verifierAcces() { if(prompt("Mot de passe :") === "ben18") { isAdmin = true; document.getElementById('admin-form').style.display = 'block'; } }
     function fermerModal() { document.getElementById('modal').style.opacity = '0'; setTimeout(() => document.getElementById('modal').style.display = 'none', 500); }
     function toggleFiltreFav() { showFavOnly = !showFavOnly; charger(); }
-    function reprendreLecture() { let last = JSON.parse(localStorage.getItem('lastViewed')); if(last) ouvrir(last.titre); }
 
     charger();
 </script>
